@@ -113,6 +113,59 @@ function bindingIdentifiers(pattern) {
 }
 
 /**
+ * Remove JS comments outside string/template literals so a comment between two
+ * lines of a collapsed multi-line signature never swallows the code after it.
+ *
+ * @param {string} raw
+ * @returns {string}
+ */
+function stripJsComments(raw) {
+  const chars = String(raw ?? '').split('');
+  const len = chars.length;
+  let i = 0;
+  while (i < len) {
+    const c = chars[i];
+    const next = i + 1 < len ? chars[i + 1] : '';
+    if (c === '/' && next === '/') {
+      chars[i] = ' ';
+      chars[i + 1] = ' ';
+      i += 2;
+      while (i < len && chars[i] !== '\n') {
+        chars[i] = ' ';
+        i += 1;
+      }
+    } else if (c === '/' && next === '*') {
+      chars[i] = ' ';
+      chars[i + 1] = ' ';
+      i += 2;
+      while (i < len && !(chars[i] === '*' && i + 1 < len && chars[i + 1] === '/')) {
+        if (chars[i] !== '\n') chars[i] = ' ';
+        i += 1;
+      }
+      if (i < len) {
+        chars[i] = ' ';
+        if (i + 1 < len) chars[i + 1] = ' ';
+        i += 2;
+      }
+    } else if (c === '"' || c === "'" || c === '`') {
+      const quote = c;
+      i += 1;
+      while (i < len && chars[i] !== quote) {
+        if (chars[i] === '\\' && i + 1 < len) {
+          i += 2;
+          continue;
+        }
+        i += 1;
+      }
+      if (i < len) i += 1;
+    } else {
+      i += 1;
+    }
+  }
+  return chars.join('');
+}
+
+/**
  * @param {Record<string, any>} moduleInfo
  * @param {unknown} node
  * @returns {string}
@@ -122,7 +175,9 @@ function sourceTextOf(moduleInfo, node) {
     return '';
   }
   try {
-    return sliceRange(moduleInfo.locator.lineIndex, moduleInfo.locator.range(node))
+    return stripJsComments(
+      sliceRange(moduleInfo.locator.lineIndex, moduleInfo.locator.range(node)),
+    )
       .replace(/\s+/g, ' ')
       .trim();
   } catch {

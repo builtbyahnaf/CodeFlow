@@ -153,6 +153,63 @@ export function maskCommentsAndStrings(text) {
 }
 
 /**
+ * Mask C/C++ comments to spaces while preserving string/char literals, newlines
+ * and exact character offsets. Use this when the original text (including
+ * literal contents) must survive but a comment must never glue itself onto the
+ * next token, for example when reading a parameter list.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export function maskComments(text) {
+  const chars = String(text ?? '').split('');
+  const len = chars.length;
+  let i = 0;
+
+  while (i < len) {
+    const c = chars[i];
+    const next = i + 1 < len ? chars[i + 1] : '';
+    if (c === '/' && next === '/') {
+      chars[i] = ' ';
+      chars[i + 1] = ' ';
+      i += 2;
+      while (i < len && chars[i] !== '\n') {
+        if (chars[i] !== '\r') chars[i] = ' ';
+        i += 1;
+      }
+    } else if (c === '/' && next === '*') {
+      chars[i] = ' ';
+      chars[i + 1] = ' ';
+      i += 2;
+      while (i < len && !(chars[i] === '*' && i + 1 < len && chars[i + 1] === '/')) {
+        if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = ' ';
+        i += 1;
+      }
+      if (i < len) {
+        chars[i] = ' ';
+        if (i + 1 < len) chars[i + 1] = ' ';
+        i += 2;
+      }
+    } else if (c === '"' || c === "'") {
+      const quote = c;
+      i += 1;
+      while (i < len && chars[i] !== quote) {
+        if (chars[i] === '\\' && i + 1 < len) {
+          i += 2;
+          continue;
+        }
+        i += 1;
+      }
+      if (i < len) i += 1;
+    } else {
+      i += 1;
+    }
+  }
+
+  return chars.join('');
+}
+
+/**
  * Strip C/C++ comments from a source snippet while keeping string/char literals
  * and normalizing runs of whitespace so inline comments inside expressions never
  * glue onto neighboring statements.
@@ -464,10 +521,13 @@ export function parseCppSource(input) {
     }).symbolId;
 
     const returnType = match[1].trim();
-    const rawParams = text.slice(parenOpen + 1, parenClose);
+    // Comments inside a parameter list must never swallow the parameter that
+    // follows them (masking keeps offsets, so every range stays exact).
+    const rawParams = maskComments(text.slice(parenOpen + 1, parenClose));
+    const signatureParams = rawParams.replace(/\s+/g, ' ').trim();
     const parsedParams = parseParameters(rawParams, rangeOf, parenOpen + 1);
 
-    const fnSignature = `${returnType ? returnType + ' ' : ''}${fnName}(${rawParams.trim()})`;
+    const fnSignature = `${returnType ? returnType + ' ' : ''}${fnName}(${signatureParams})`;
 
     const fnSymbol = createSymbol({
       symbolId: symId,

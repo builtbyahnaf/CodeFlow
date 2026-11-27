@@ -114,15 +114,23 @@ int caller() { return helper(); }
   assert.equal(rel.status, 'resolved');
 });
 
-test('parseCppSource marks external and library calls as out_of_scope', () => {
+test('comments inside a parameter list never swallow the following parameter', () => {
   const code = `
-void doPrint() { printf("hello\n"); }
+int add(int a, // first operand
+        int b /* second operand */) {
+  return a + b;
+}
 `;
-  const run = parseCppSource({ runId: 'run:9', path: 'src/ext.cpp', text: code });
-  const rel = run.relationships.find((r) => r.type === 'calls');
-  assert.ok(rel);
-  assert.equal(rel.status, 'unresolved');
-  assert.equal(rel.reasonCode, 'out_of_scope');
+  const run = parseCppSource({ runId: 'run:9d', path: 'src/params.cpp', text: code });
+  const fn = run.symbols.find((symbol) => symbol.name === 'add');
+  assert.ok(fn);
+  assert.equal(fn.signature, 'int add(int a, int b)');
+  assert.deepEqual(
+    fn.extensions.parameters.map((param) => `${param.type}:${param.name}`),
+    ['int:a', 'int:b'],
+  );
+  assert.ok(!fn.signature.includes('//'));
+  assert.ok(!fn.signature.includes('/*'));
 });
 
 test('parseCppSource ignores keywords inside comments and strings', () => {

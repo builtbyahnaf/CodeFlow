@@ -508,3 +508,21 @@ test('two runs on identical input serialize byte-identically', () => {
   };
   assert.equal(serializeRun(analyze(input)), serializeRun(analyze(input)));
 });
+
+test('comments inside a multi-line parameter list never swallow the next parameter', () => {
+  const run = analyze({
+    path: 'src/signature.js',
+    text: 'export function add(\n  a, // first\n  b /* second */\n) {\n  return a + b;\n}\n',
+    moduleKind: 'module',
+  });
+  const fn = symbolsNamed(run, 'add')[0];
+  assert.ok(fn);
+  assert.deepEqual(
+    fn.extensions.parameters.map((param) => param.name),
+    ['a', 'b'],
+  );
+  for (const param of fn.extensions.parameters) {
+    assert.ok(!String(param.name).includes('//'), `comment leaked into parameter ${param.name}`);
+    assert.ok(!String(param.name).includes('/*'), `comment leaked into parameter ${param.name}`);
+  }
+});
