@@ -12,6 +12,7 @@ import {
 import { validateDto } from '../../src/core/graph/dto.js';
 import { createCallGraphQueryService } from '../../src/core/graph/calls/query.js';
 import { createCallGraphSession } from '../../src/core/graph/calls/ego.js';
+import { parseCppSource } from '../../src/adapters/cpp/builtinEngine.js';
 
 const CAPS = createCapabilities({
   parse: true,
@@ -227,4 +228,32 @@ test('STL and standard library calls resolve cleanly instead of populating unres
   );
   assert.ok(opened.dto.nodes.some((n) => n.label.includes('std::sort')));
   assert.ok(opened.dto.nodes.every((n) => n.status === 'resolved'));
+});
+
+test('declared stdlib targets are resolved, badged, and never expandable', () => {
+  const run = parseCppSource({
+    runId: 'run:builtin-ego',
+    path: 'src/stl.cpp',
+    text: `void fill() {
+  std::vector<int> values;
+  values.push_back(1);
+}
+`,
+    language: 'cpp',
+  });
+  const query = createQueryLayer(run, { capabilities: CAPS });
+  const queryService = createCallGraphQueryService({ query });
+  const session = createCallGraphSession({ queryService });
+  const fn = run.symbols.find((symbol) => symbol.name === 'fill');
+  const opened = session.open(fn.symbolId);
+  assert.equal(opened.ok, true);
+  const stdlibNodes = opened.dto.nodes.filter((node) => node.builtin === true);
+  assert.ok(stdlibNodes.length > 0, 'stdlib call targets should appear as declared nodes');
+  for (const node of stdlibNodes) {
+    assert.equal(node.status, 'resolved');
+    assert.equal(node.kind, 'function');
+    assert.equal(node.expandable, false);
+    assert.ok(String(node.badge).includes('stdlib'));
+  }
+  assert.equal(opened.dto.unresolvedBucket.count, 0);
 });

@@ -12,7 +12,7 @@ import { GRAPH_DTO_VERSION } from '../dto.js';
 import { labelLines as wrapCfgLabelLines } from '../cfg/dto.js';
 import { CALL_LIMITS, callEdgeDash, callEdgeGlyph, formatScopeBanner } from './kinds.js';
 import { detectCallCycles } from './cycles.js';
-import { isKnownBuiltinCall } from '../builtins.js';
+import { isBuiltinSymbol, isKnownBuiltinCall } from '../builtins.js';
 
 /**
  * Create an interactive call-graph session backed by a `CallGraphQueryService`.
@@ -175,7 +175,7 @@ export function createCallGraphSession({ queryService }) {
         (e) => e.to === nodeId || e.from === nodeId,
       );
       const incomingEdgeStatuses = incomingEdges.map((e) => e.status);
-      const isBuiltin = !sym && isKnownBuiltinCall(nodeId, label);
+      const isBuiltin = sym ? isBuiltinSymbol(sym) : isKnownBuiltinCall(nodeId, label);
       const hasWorkspaceMatch = incomingEdges.some((e) => e.reasonCode === 'workspace_index');
       const status =
         nodeId === centerSymbolId
@@ -204,9 +204,10 @@ export function createCallGraphSession({ queryService }) {
         range: sym?.declaration ?? null,
         fileId: sym?.declaration?.fileId ?? null,
         external: !sym,
+        builtin: isBuiltin,
         isCenter: nodeId === centerSymbolId,
         expanded: expandedSymbolIds.has(nodeId),
-        expandable: expandableIds.has(nodeId),
+        expandable: !isBuiltin && expandableIds.has(nodeId),
         depthLimitReached: depthLimitedIds.has(nodeId),
         hopDistance: hopById.get(nodeId) ?? 0,
       });
@@ -333,6 +334,7 @@ export function createCallGraphSession({ queryService }) {
         badge: badges.join(' · '),
         badges,
         external: node.external,
+        builtin: node.builtin === true,
         isCenter: node.isCenter,
         isCyclic,
         expanded: node.expanded,
