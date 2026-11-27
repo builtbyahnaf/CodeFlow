@@ -11,6 +11,7 @@
  */
 
 import { createQueryLayer } from '../csr/query.js';
+import { calleeNameFromTarget, isKnownBuiltinCall, normalizeBuiltinCalls } from './builtins.js';
 
 /**
  * @typedef {import('../csr/entities.js').AnalysisRun} AnalysisRun
@@ -71,7 +72,7 @@ export function buildGraph(run) {
   });
   const diagnostics = valueOf(query.diagnostics(), []);
   const symbols = valueOf(query.allSymbols(), []);
-  const relationships = valueOf(query.allRelationships(), []);
+  const relationships = normalizeBuiltinCalls(valueOf(query.allRelationships(), []));
 
   /** @type {Map<string, GraphNode>} */
   const nodes = new Map();
@@ -96,15 +97,21 @@ export function buildGraph(run) {
 
   for (const relationship of relationships) {
     if (!nodes.has(relationship.to)) {
+      const calleeName = calleeNameFromTarget(relationship.to);
+      const builtin = isKnownBuiltinCall(relationship.to, calleeName);
       nodes.set(relationship.to, {
         id: relationship.to,
         label: placeholderLabel(relationship.to),
-        kind: 'unknown',
-        status: relationship.status === 'resolved' ? 'unresolved' : relationship.status,
+        kind: builtin ? 'function' : 'unknown',
+        status: builtin
+          ? 'resolved'
+          : relationship.status === 'resolved'
+            ? 'unresolved'
+            : relationship.status,
         range: null,
         fileId: null,
         external: true,
-        badge: relationship.reasonCode,
+        badge: builtin ? 'stdlib' : relationship.reasonCode,
       });
     }
 
@@ -125,7 +132,9 @@ export function buildGraph(run) {
       from: relationship.from,
       to: relationship.to,
       type: relationship.type,
-      status: relationship.status,
+      status: isKnownBuiltinCall(relationship.to, calleeNameFromTarget(relationship.to))
+        ? 'resolved'
+        : relationship.status,
       reasonCode: relationship.reasonCode,
       label: relationship.reasonCode
         ? `${relationship.type} · ${relationship.reasonCode}`

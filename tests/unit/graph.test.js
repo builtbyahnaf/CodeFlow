@@ -222,3 +222,57 @@ test('toDto caps large graphs without dangling edges and prioritizes scoped file
   assert.equal(dto.edges[0].id, 'e:keep');
   assert.ok(dto.degradations.some((entry) => /capped to 6 of 30/i.test(entry)));
 });
+
+test('stdlib call targets become resolved function nodes with a stdlib badge', () => {
+  const file = {
+    fileId: 'file:src/main.cpp',
+    path: 'src/main.cpp',
+    language: 'cpp',
+    contentHash: 'h',
+    sizeBytes: 10,
+    lineCount: 10,
+    generated: false,
+  };
+  const run = createAnalysisRun({
+    runId: 'run:graph-builtins',
+    adapterId: 'cpp-clang',
+    adapterVersion: '1',
+    language: 'cpp',
+    completeness: 'partial',
+    files: [file],
+    symbols: [
+      {
+        symbolId: 'symbol:cpp:src/main.cpp:function:main',
+        kind: 'function',
+        name: 'main',
+        qualifiedName: 'main',
+        language: 'cpp',
+        declaration: {
+          fileId: file.fileId,
+          startLine: 0,
+          startColumn: 0,
+          endLine: 1,
+          endColumn: 1,
+        },
+      },
+    ],
+    relationships: [
+      {
+        relationshipId: 'rel:call:printf',
+        type: 'calls',
+        from: 'symbol:cpp:src/main.cpp:function:main',
+        to: 'external:printf',
+        status: 'unresolved',
+        reasonCode: 'out_of_scope',
+      },
+    ],
+  });
+  const graph = buildGraph(run);
+  const node = graph.nodes.find((entry) => entry.id === 'external:printf');
+  assert.ok(node);
+  assert.equal(node.status, 'resolved');
+  assert.equal(node.kind, 'function');
+  assert.equal(node.badge, 'stdlib');
+  const edge = graph.edges.find((entry) => entry.id === 'rel:call:printf');
+  assert.equal(edge.status, 'resolved');
+});
