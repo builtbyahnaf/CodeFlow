@@ -99,6 +99,7 @@ export function createSemanticZoomSession(options = {}) {
               ['function', 'method', 'constructor', 'closure'].includes(n.kind);
             const isDescendable =
               !n.external &&
+              n.builtin !== true &&
               n.kind !== 'unresolved_bucket' &&
               !String(n.id).startsWith('bucket:') &&
               isCallable;

@@ -9,6 +9,8 @@ import { validateDto } from '../../src/core/graph/dto.js';
 import { GRAPH_DTO_VERSION } from '../../src/core/graph/dto.js';
 import { javascriptAdapter } from '../../src/adapters/javascript/index.js';
 import { createQueryLayer } from '../../src/core/csr/query.js';
+import { parseCppSource } from '../../src/adapters/cpp/builtinEngine.js';
+import { cppAdapter } from '../../src/adapters/cpp/index.js';
 
 test('semantic zoom session navigates L0 Workspace -> L1 Module -> L2 File -> L3 Symbol -> L4 Function -> L5 Statement in <= 6 actions and survives 200 expand/collapse cycles (P10-05, P10-13, P10-21, AC-10.1)', () => {
   const run = javascriptAdapter.analyze({
@@ -142,4 +144,38 @@ test('semantic zoom L3 with callSession keeps callable nodes descendable to L4 w
   assert.ok(l4.dto.nodes.length >= 3);
   const ys = new Set(l4.dto.nodes.map((n) => n.y));
   assert.ok(ys.size >= 2, 'L4 CFG view should use layered vertical coordinates');
+});
+
+test('L3 keeps declared stdlib targets visible but not descendable', () => {
+  const run = parseCppSource({
+    runId: 'run:zoom-builtin-l3',
+    path: 'src/stl.cpp',
+    text: 'void fill() {\n  std::vector<int> values;\n  values.push_back(1);\n}\n',
+    language: 'cpp',
+  });
+  const query = createQueryLayer(run, { capabilities: cppAdapter.capabilities });
+  const fnSym = run.symbols.find((s) => s.name === 'fill');
+  const queryService = createCallGraphQueryService({ query });
+  const callSession = createCallGraphSession({ queryService });
+
+  const session = createSemanticZoomSession({
+    runId: run.runId,
+    query,
+    files: run.files,
+    callSession,
+    reducedMotion: true,
+  });
+  session.open();
+  const l3 = session.descend({
+    level: ZOOM_LEVELS.L3_SYMBOL,
+    scopeId: fnSym.symbolId,
+    label: fnSym.name,
+  });
+  const stdlibNodes = l3.dto.nodes.filter((n) => n.builtin === true);
+  assert.ok(stdlibNodes.length > 0, 'declared stdlib targets must appear in L3');
+  for (const node of stdlibNodes) {
+    assert.equal(node.status, 'resolved');
+    assert.equal(node.expandable, false);
+    assert.equal(node.targetLevel, null);
+  }
 });
