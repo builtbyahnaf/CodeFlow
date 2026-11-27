@@ -22,7 +22,11 @@
 import { ZOOM_LEVELS, LEVEL_CAPS } from './levels.js';
 import { createStatusDistribution } from './distributions.js';
 import { bundleClusterEdges } from './edgeBundles.js';
-import { normalizeBuiltinCalls, resolveExternalCallsWithSymbols } from '../builtins.js';
+import {
+  isBuiltinSymbol,
+  normalizeBuiltinCalls,
+  resolveExternalCallsWithSymbols,
+} from '../builtins.js';
 
 /**
  * Extract top-level directory segment (`src/core/a.js` -> `src`, `root.js` -> `.`).
@@ -149,6 +153,11 @@ export function buildWorkspaceOverview(input = {}) {
   /** @type {Map<string, string>} */
   const symbolIdToDir = new Map();
   for (const sym of symbols) {
+    // Declared stdlib targets belong to the language, not to this workspace, so
+    // they never inflate a directory's symbol count or its membership list.
+    if (isBuiltinSymbol(sym)) {
+      continue;
+    }
     const fileId = sym.fileId ?? sym.declaration?.fileId;
     const dir = fileIdToDir.get(fileId) ?? topDirectoryOf(sym.declaration?.fileId ?? '');
     if (sym.symbolId) {
@@ -365,6 +374,9 @@ export function buildModuleView(input) {
   /** @type {Map<string, string>} */
   const symToGroup = new Map();
   for (const sym of symbols) {
+    if (isBuiltinSymbol(sym)) {
+      continue;
+    }
     const fId = sym.fileId ?? sym.declaration?.fileId;
     const grpId = fileToGroup.get(fId);
     if (grpId) {
@@ -457,7 +469,7 @@ export function buildFileView(input) {
     ? input.query.symbolsInFile(fileId).value
     : [];
   const symbols = (Array.isArray(fromIndex) && fromIndex.length > 0 ? fromIndex : fromQuery).filter(
-    (s) => s.kind !== 'file',
+    (s) => s.kind !== 'file' && !isBuiltinSymbol(s),
   );
 
   const indexAllSyms =

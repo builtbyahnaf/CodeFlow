@@ -9,6 +9,7 @@ import {
   buildFunctionView,
   buildStatementView,
 } from '../../src/core/graph/zoom/aggregator.js';
+import { parseCppSource } from '../../src/adapters/cpp/builtinEngine.js';
 
 test('10,000-file workspace overview aggregates into <= 60 clusters in < 2s with exact counts and unresolved surfacing (P10-02, P10-04, P10-22, AC-10.2, AC-10.4)', () => {
   // Generate a 10,000-file workspace across 80 top-level directories
@@ -297,4 +298,46 @@ test('L1 root module view scopes to root files and L2 file view resolves STL cal
   assert.ok(mainNode);
   assert.equal(mainNode.displayStatus, 'resolved');
   assert.deepEqual(mainNode.badges, []);
+});
+
+test('C++ analyses with STL calls show resolved zoom aggregates and no stdlib members', () => {
+  const code = `#include <vector>
+#include <algorithm>
+
+void fill() {
+  std::vector<int> values;
+  values.push_back(1);
+  values.reserve(4);
+  std::sort(values.begin(), values.end());
+}
+`;
+  const run = parseCppSource({ runId: 'run:zoom-stl', path: 'src/stl.cpp', text: code });
+  const query = {
+    allFiles: () => ({ ok: true, value: run.files }),
+    allSymbols: () => ({ ok: true, value: run.symbols }),
+    allRelationships: () => ({ ok: true, value: run.relationships }),
+    symbolsInFile: () => ({ ok: true, value: run.symbols }),
+  };
+
+  const overview = buildWorkspaceOverview({ query, files: run.files });
+  assert.equal(overview.nodes.length, 1);
+  assert.ok(
+    overview.nodes.every((node) => node.status === 'resolved'),
+    'STL calls must not surface unresolved badges in the workspace overview',
+  );
+
+  const fileView = buildFileView({
+    fileId: run.files[0].fileId,
+    query,
+  });
+  const labels = fileView.nodes.map((node) => node.label);
+  assert.ok(labels.includes('fill'));
+  assert.ok(
+    labels.every((label) => !label.startsWith('builtin:')),
+    `stdlib targets must not be listed as file members: ${JSON.stringify(labels)}`,
+  );
+  assert.ok(
+    fileView.nodes.every((node) => node.status === 'resolved' || node.status === 'empty'),
+    'declared file symbols must never roll up as unresolved',
+  );
 });
