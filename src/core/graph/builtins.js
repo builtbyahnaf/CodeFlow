@@ -608,6 +608,21 @@ export const KNOWN_BUILTIN_NAMES = new Set([
   'fstream',
   'numeric_limits',
   'typeid',
+  // Additional C/C++ stdlib names reached through unqualified member calls
+  'try_emplace',
+  'flat_map',
+  'flat_set',
+  'lerp',
+  'to_underlying',
+  'strtoull',
+  'strtold',
+  'strtoimax',
+  'strtoumax',
+  'wcslen',
+  'wcscmp',
+  'wcscpy',
+  'mbstowcs',
+  'wcstombs',
 ]);
 
 /**
@@ -657,6 +672,17 @@ export function isKnownBuiltinCall(target, calleeName) {
     }
   }
   return false;
+}
+
+/**
+ * True when a symbol record describes a declared standard-library/runtime
+ * target materialised by an adapter rather than workspace source.
+ *
+ * @param {Record<string, any>|null|undefined} symbol
+ * @returns {boolean}
+ */
+export function isBuiltinSymbol(symbol) {
+  return symbol?.extensions?.builtin === true || symbol?.extensions?.stdlib === true;
 }
 
 /**

@@ -13,6 +13,7 @@ import {
   normalizePath,
 } from '../../core/csr/identity.js';
 import { shortHash } from '../../core/csr/hash.js';
+import { isKnownBuiltinCall } from '../../core/graph/builtins.js';
 
 /**
  * Built-in pure JavaScript C/C++ syntactic analyzer.
@@ -687,6 +688,54 @@ export function parseCppSource(input) {
         rel.reasonCode = 'out_of_scope';
       }
     }
+  }
+
+  // A resolved relationship must target a declared symbol, so standard-library
+  // targets the file calls but does not define are declared here as builtin
+  // symbols anchored at their first call site. Without this, every `std::sort`,
+  // `push_back` or `printf` would surface as an unresolved user target in the
+  // call graph, the overview graph and semantic zoom.
+  /** @type {Map<string, string>} */
+  const builtinSymbolIds = new Map();
+  for (const rel of relationships) {
+    if (rel.status !== 'unresolved' || rel.type !== 'calls') {
+      continue;
+    }
+    const rawTarget = String(rel.to ?? '').replace(/^external:/, '');
+    const calleeName =
+      typeof rel.extensions?.calleeName === 'string' && rel.extensions.calleeName.length > 0
+        ? rel.extensions.calleeName
+        : rawTarget;
+    if (!isKnownBuiltinCall(rel.to, calleeName)) {
+      continue;
+    }
+    const key = rawTarget || calleeName;
+    let builtinSymbolId = builtinSymbolIds.get(key);
+    if (!builtinSymbolId) {
+      builtinSymbolId = allocator.symbol({
+        path: filePath,
+        kind: 'function',
+        qualifiedName: `builtin:${rawTarget}`,
+      }).symbolId;
+      const shortName = rawTarget.split('::').pop() || rawTarget;
+      symbols.push(
+        createSymbol({
+          symbolId: builtinSymbolId,
+          kind: 'function',
+          name: shortName,
+          qualifiedName: `builtin:${rawTarget}`,
+          language,
+          signature: rawTarget,
+          declaration: rel.site ?? rangeOf(0, Math.min(1, text.length)),
+          visibility: 'public',
+          extensions: { builtin: true, stdlib: true, target: rawTarget },
+        }),
+      );
+      builtinSymbolIds.set(key, builtinSymbolId);
+    }
+    rel.to = builtinSymbolId;
+    rel.status = 'resolved';
+    delete rel.reasonCode;
   }
 
   const fileRecord = createFileRecord({

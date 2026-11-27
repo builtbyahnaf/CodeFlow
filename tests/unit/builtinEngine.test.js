@@ -114,6 +114,52 @@ int caller() { return helper(); }
   assert.equal(rel.status, 'resolved');
 });
 
+test('parseCppSource declares stdlib call targets instead of leaving them unresolved', () => {
+  const code = `
+void doPrint() { printf("hello
+"); }
+`;
+  const run = parseCppSource({ runId: 'run:9', path: 'src/ext.cpp', text: code });
+  const rel = run.relationships.find((r) => r.type === 'calls');
+  assert.ok(rel);
+  assert.equal(rel.status, 'resolved');
+  const declared = run.symbols.find((symbol) => symbol.symbolId === rel.to);
+  assert.ok(declared, 'a resolved call must target a declared symbol');
+  assert.equal(declared.kind, 'function');
+  assert.equal(declared.name, 'printf');
+  assert.equal(declared.extensions?.builtin, true);
+  assert.equal(declared.extensions?.stdlib, true);
+});
+
+test('parseCppSource keeps unknown calls unresolved so the graph never invents certainty', () => {
+  const code = `
+void use() { thirdPartyThing(1); }
+`;
+  const run = parseCppSource({ runId: 'run:9b', path: 'src/ext.cpp', text: code });
+  const rel = run.relationships.find((r) => r.type === 'calls');
+  assert.ok(rel);
+  assert.equal(rel.status, 'unresolved');
+  assert.equal(rel.reasonCode, 'out_of_scope');
+});
+
+test('STL member calls resolve to declared builtin symbols', () => {
+  const code = `
+void fill() {
+  std::vector<int> values;
+  values.push_back(1);
+  values.reserve(4);
+  std::sort(values.begin(), values.end());
+}
+`;
+  const run = parseCppSource({ runId: 'run:9c', path: 'src/stl.cpp', text: code });
+  const calls = run.relationships.filter((r) => r.type === 'calls');
+  assert.ok(calls.length >= 3);
+  for (const call of calls) {
+    assert.equal(call.status, 'resolved', `${call.to} must resolve to a declared stdlib symbol`);
+    assert.ok(run.symbols.some((symbol) => symbol.symbolId === call.to));
+  }
+});
+
 test('comments inside a parameter list never swallow the following parameter', () => {
   const code = `
 int add(int a, // first operand
