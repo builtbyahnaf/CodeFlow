@@ -196,6 +196,108 @@ export const KNOWN_BUILTIN_NAMES = new Set([
   'hasOwn',
   'stringify',
   'parse',
+  // Canvas, DOM, and browser runtime members reached through an unknown receiver
+  'getContext',
+  'fillRect',
+  'clearRect',
+  'strokeRect',
+  'beginPath',
+  'closePath',
+  'moveTo',
+  'lineTo',
+  'quadraticCurveTo',
+  'bezierCurveTo',
+  'arcTo',
+  'rect',
+  'ellipse',
+  'fillText',
+  'strokeText',
+  'measureText',
+  'setLineDash',
+  'getLineDash',
+  'createLinearGradient',
+  'createRadialGradient',
+  'createPattern',
+  'drawImage',
+  'putImageData',
+  'getImageData',
+  'setTransform',
+  'transform',
+  'save',
+  'restore',
+  'translate',
+  'rotate',
+  'scale',
+  'stroke',
+  'clip',
+  'isPointInPath',
+  'resetTransform',
+  'cancel',
+  'encode',
+  'decode',
+  'postMessage',
+  'close',
+  'requestIdleCallback',
+  'cancelIdleCallback',
+  'matchMedia',
+  'getComputedStyle',
+  'scrollTo',
+  'scrollBy',
+  'randomUUID',
+  'getRandomValues',
+  'toISOString',
+  'toLocaleString',
+  'padStart',
+  'padEnd',
+  'repeat',
+  'charAt',
+  'charCodeAt',
+  'codePointAt',
+  'localeCompare',
+  'flat',
+  'flatMap',
+  'sort',
+  'reverse',
+  'fill',
+  'copyWithin',
+  'at',
+  'findLast',
+  'findLastIndex',
+  'toReversed',
+  'toSorted',
+  'toSpliced',
+  'split',
+  'replaceAll',
+  'trimStart',
+  'trimEnd',
+  'toDateString',
+  'getTime',
+  'getFullYear',
+  'getMonth',
+  'getDate',
+  'getDay',
+  'getHours',
+  'getMinutes',
+  'getSeconds',
+  'getMilliseconds',
+  'setTime',
+  'abs',
+  'sign',
+  'trunc',
+  'sqrt',
+  'cbrt',
+  'pow',
+  'log',
+  'log2',
+  'log10',
+  'exp',
+  'hypot',
+  'ceil',
+  'floor',
+  'round',
+  'min',
+  'max',
+  'clamp',
   // Common C/C++ stdlib & STL functions, containers, algorithms, streams, threading
   'printf',
   'fprintf',
@@ -729,12 +831,16 @@ export function normalizeBuiltinCallRelationship(rel) {
   if (!isKnownBuiltinCall(rel.to, calleeName)) {
     return rel;
   }
-  return {
-    ...rel,
-    status: 'resolved',
-    strongestStatus: 'resolved',
-    reasonCode: 'builtin_api',
-  };
+  // A resolved relationship carries no reason code: certainty needs none, and
+  // `builtin_api` is not part of the CSR reason vocabulary.
+  const { reasonCode: _reasonCode, ...rest } = /** @type {Record<string, any>} */ (rel);
+  return /** @type {T} */ (
+    /** @type {Record<string, any>} */ ({
+      ...rest,
+      status: 'resolved',
+      strongestStatus: 'resolved',
+    })
+  );
 }
 
 /**
@@ -746,18 +852,10 @@ export function normalizeBuiltinCallRelationship(rel) {
  * @returns {T[]}
  */
 export function normalizeBuiltinCalls(relationships) {
-  return (Array.isArray(relationships) ? relationships : []).map(
-    normalizeBuiltinCallRelationship,
-  );
+  return (Array.isArray(relationships) ? relationships : []).map(normalizeBuiltinCallRelationship);
 }
 
-const CALLABLE_SYMBOL_KINDS = new Set([
-  'function',
-  'method',
-  'constructor',
-  'class',
-  'closure',
-]);
+const CALLABLE_SYMBOL_KINDS = new Set(['function', 'method', 'constructor', 'class', 'closure']);
 
 /**
  * Resolve `external:...` call/instantiation relationships against a cross-file

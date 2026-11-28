@@ -217,7 +217,9 @@ test('toDto caps large graphs without dangling edges and prioritizes scoped file
   );
   assert.equal(validateDto(dto).ok, true);
   assert.equal(dto.nodes.length, 6);
-  assert.ok(dto.nodes.every((node) => node.range?.fileId === 'file:primary' || node.kind === 'function'));
+  assert.ok(
+    dto.nodes.every((node) => node.range?.fileId === 'file:primary' || node.kind === 'function'),
+  );
   assert.equal(dto.edges.length, 1);
   assert.equal(dto.edges[0].id, 'e:keep');
   assert.ok(dto.degradations.some((entry) => /capped to 6 of 30/i.test(entry)));
@@ -275,4 +277,65 @@ test('stdlib call targets become resolved function nodes with a stdlib badge', (
   assert.equal(node.badge, 'stdlib');
   const edge = graph.edges.find((entry) => entry.id === 'rel:call:printf');
   assert.equal(edge.status, 'resolved');
+});
+
+test('canvas and DOM runtime calls are normalised to resolved builtin targets', () => {
+  const file = {
+    fileId: 'file:app.js',
+    path: 'app.js',
+    language: 'javascript',
+    contentHash: 'h',
+    sizeBytes: 10,
+    lineCount: 10,
+    generated: false,
+  };
+  const main = {
+    symbolId: 'symbol:js:app.js:function:main',
+    kind: 'function',
+    name: 'main',
+    qualifiedName: 'main',
+    language: 'javascript',
+    declaration: {
+      fileId: file.fileId,
+      startLine: 0,
+      startColumn: 0,
+      endLine: 1,
+      endColumn: 1,
+    },
+  };
+  const graph = buildGraph(
+    createAnalysisRun({
+      runId: 'run:dom',
+      adapterId: 'js-acorn',
+      adapterVersion: '0.1.0',
+      language: 'javascript',
+      scope: { kind: 'file', path: 'app.js' },
+      completeness: 'partial',
+      files: [file],
+      symbols: [main],
+      relationships: [
+        {
+          relationshipId: 'rel:call:fillRect',
+          type: 'calls',
+          from: 'symbol:js:app.js:function:main',
+          to: 'external:ctx.fillRect',
+          status: 'unresolved',
+          reasonCode: 'unknown_receiver',
+        },
+        {
+          relationshipId: 'rel:call:getElementById',
+          type: 'calls',
+          from: 'symbol:js:app.js:function:main',
+          to: 'external:global.document.getElementById',
+          status: 'unresolved',
+          reasonCode: 'out_of_scope',
+        },
+      ],
+    }),
+  );
+  for (const id of ['external:ctx.fillRect', 'external:global.document.getElementById']) {
+    const node = graph.nodes.find((entry) => entry.id === id);
+    assert.ok(node, `${id} must exist`);
+    assert.equal(node.status, 'resolved', `${id} must not be an unresolved user target`);
+  }
 });
