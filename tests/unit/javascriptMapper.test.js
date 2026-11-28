@@ -526,3 +526,17 @@ test('comments inside a multi-line parameter list never swallow the next paramet
     assert.ok(!String(param.name).includes('/*'), `comment leaked into parameter ${param.name}`);
   }
 });
+
+test('an unresolved import carries a CSR reason code and keeps the run valid', () => {
+  const run = analyze({
+    path: 'src/app.js',
+    text: `import { missing } from "./missing.js";
+export const value = missing;`,
+    moduleKind: 'module',
+  });
+  const imports = relationshipsOfType(run, 'imports');
+  assert.equal(imports.length, 1);
+  assert.equal(imports[0].status, 'unresolved');
+  assert.equal(imports[0].reasonCode, 'unknown_import_target');
+  assert.equal(validateAnalysisRun(run, { mode: 'strict' }).ok, true);
+});

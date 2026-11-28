@@ -175,9 +175,7 @@ function sourceTextOf(moduleInfo, node) {
     return '';
   }
   try {
-    return stripJsComments(
-      sliceRange(moduleInfo.locator.lineIndex, moduleInfo.locator.range(node)),
-    )
+    return stripJsComments(sliceRange(moduleInfo.locator.lineIndex, moduleInfo.locator.range(node)))
       .replace(/\s+/g, ' ')
       .trim();
   } catch {
@@ -210,7 +208,10 @@ function parameterInfo(moduleInfo, param) {
   if (param.type === 'RestElement') {
     const names = bindingIdentifiers(param.argument).map((identifier) => identifier.name);
     return {
-      name: names.length > 0 ? `...${names.join(', ')}` : `...${sourceTextOf(moduleInfo, param.argument)}`,
+      name:
+        names.length > 0
+          ? `...${names.join(', ')}`
+          : `...${sourceTextOf(moduleInfo, param.argument)}`,
       type: 'any',
       optional: true,
     };
@@ -1720,7 +1721,7 @@ export function mapJavaScript(options) {
   function resolveImportedSymbol(moduleInfo, source, exported) {
     const resolution = resolutionFor(moduleInfo.path, source);
     if (!resolution || resolution.status !== 'resolved' || !resolution.path) {
-      return { symbol: null, reasonCode: resolution?.reasonCode ?? 'unresolved_import' };
+      return { symbol: null, reasonCode: resolution?.reasonCode ?? 'unknown_import_target' };
     }
     return resolveExport(normalizePath(resolution.path), exported);
   }
