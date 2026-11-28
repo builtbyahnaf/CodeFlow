@@ -22,7 +22,7 @@ import {
   isJsxPath,
   isTypeScriptPath,
 } from '../../adapters/javascript/moduleKind.js';
-import { collectModuleSpecifiers } from '../../adapters/javascript/parser.js';
+import { collectModuleSpecifiers, resolveModuleKind } from '../../adapters/javascript/parser.js';
 import { isPathInside, toWorkspaceRelative } from '../security/paths.js';
 
 export const DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -190,7 +190,7 @@ export function createJavaScriptAnalysisService(options) {
       });
     }
 
-    const mainModuleKind = await moduleKindFor(absolutePath, workspaceRoot);
+    const mainModuleKind = await moduleKindFor(absolutePath, workspaceRoot, mainSource.text);
     /** @type {Map<string, {path: string, absolutePath: string, text: string, moduleKind: 'module'|'script', json: boolean, depth: number}>} */
     const modules = new Map();
     modules.set(relativePath, {
@@ -268,7 +268,7 @@ export function createJavaScriptAnalysisService(options) {
                 entry.message = `Imported file ${resolution.path} is generated.`;
                 delete entry.path;
               } else {
-                const kind = await moduleKindFor(resolution.absolutePath, workspaceRoot);
+                const kind = await moduleKindFor(resolution.absolutePath, workspaceRoot, source.text);
                 modules.set(resolution.path, {
                   path: resolution.path,
                   absolutePath: resolution.absolutePath,
@@ -361,11 +361,13 @@ export function createJavaScriptAnalysisService(options) {
   /**
    * @param {string} absolutePath
    * @param {string} workspaceRoot
+   * @param {string} [source] file text used to recover from a package-rule mismatch
    * @returns {Promise<'module'|'script'>}
    */
-  async function moduleKindFor(absolutePath, workspaceRoot) {
+  async function moduleKindFor(absolutePath, workspaceRoot, source) {
     const packageType = await packageTypeFor(path.dirname(absolutePath), workspaceRoot);
-    return detectModuleKind({ path: absolutePath, packageType });
+    const detected = detectModuleKind({ path: absolutePath, packageType });
+    return typeof source === 'string' ? resolveModuleKind(source, detected) : detected;
   }
 
   /**
@@ -625,7 +627,7 @@ export function createJavaScriptAnalysisService(options) {
       if (!source.ok || isGeneratedSource(source.text)) {
         continue;
       }
-      const kind = await moduleKindFor(candidateAbs, workspaceRoot);
+      const kind = await moduleKindFor(candidateAbs, workspaceRoot, source.text);
       modules.set(candidateRel, {
         path: candidateRel,
         absolutePath: candidateAbs,

@@ -395,7 +395,9 @@ test('an absolute Windows input path is normalized to workspace-relative CSR wit
   assert.equal(result.ok, true);
   assert.equal(result.dropped, undefined);
   assert.equal(result.run.files[0].path, 'js/app.js');
-  assert.ok(result.run.symbols.some((symbol) => symbol.kind === 'function' && symbol.name === 'helper'));
+  assert.ok(
+    result.run.symbols.some((symbol) => symbol.kind === 'function' && symbol.name === 'helper'),
+  );
 });
 
 // ── collectSiblingScripts (includeWorkspaceGlobals) regression ────────────
@@ -441,3 +443,36 @@ test('includeWorkspaceGlobals does not include the target file itself as a sibli
   const count = result.run.files.filter((f) => f.path.includes('only')).length;
   assert.equal(count, 1, 'target file should not be duplicated');
 });
+
+test('a browser ES module without a package.json type is analysed as a module', async () => {
+  const fs = createFileSystem({
+    'D:/w/src/app.js': `import { util } from "./util.js";
+export function run() { return util(); }`,
+    'D:/w/src/util.js': 'export function util() { return 1; }',
+  });
+  const service = createService(fs);
+  const prepared = await service.prepare(baseInput('src/app.js'));
+  assert.equal(prepared.ok, true);
+  assert.equal(prepared.value.jsModuleKind, 'module');
+  assert.deepEqual(
+    prepared.value.jsResolutions.map((entry) => [entry.specifier, entry.status]),
+    [['./util.js', 'resolved']],
+  );
+});
+
+test('an ES module still produces functions and control constructs, not only file symbols', async () => {
+  const fs = createFileSystem({
+    'D:/w/src/app.js': `export function tick(state) {
+  if (state.ready) {
+    return state.count + 1;
+  }
+  return 0;
+}`,
+  });
+  const service = createService(fs);
+  const result = await service.analyze(baseInput('src/app.js'));
+  assert.equal(result.ok, true);
+  assert.ok(result.run.symbols.some((symbol) => symbol.kind === 'function'));
+  assert.ok((result.run.controlConstructs ?? []).length > 0);
+});
+

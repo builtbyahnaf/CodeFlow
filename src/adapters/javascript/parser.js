@@ -107,6 +107,31 @@ export function parseOnly(text, sourceType) {
 }
 
 /**
+ * Decide the source type a file should be parsed with.
+ *
+ * `detectModuleKind` follows Node's package rules, which treat a bare `.js`
+ * file without `"type": "module"` as a script. Browser projects routinely ship
+ * ES modules that way, and acorn rejects top-level `import`/`export` in script
+ * mode, producing an empty analysis. Parse with the detected kind first, then
+ * fall back to the other kind only when the first attempt fails, so a genuine
+ * script keeps its semantics and a module is never silently unparseable.
+ *
+ * @param {unknown} source
+ * @param {'module'|'script'} preferred
+ * @returns {'module'|'script'}
+ */
+export function resolveModuleKind(source, preferred) {
+  const kind = preferred === 'script' ? 'script' : 'module';
+  const first = parseJavaScript(source, { sourceType: kind, withScope: false });
+  if (first.ok) {
+    return kind;
+  }
+  const alternate = kind === 'module' ? 'script' : 'module';
+  const second = parseJavaScript(source, { sourceType: alternate, withScope: false });
+  return second.ok ? alternate : kind;
+}
+
+/**
  * Parse a JavaScript module or script and run lexical scope analysis.
  *
  * @param {unknown} source

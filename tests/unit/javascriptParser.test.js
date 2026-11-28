@@ -5,6 +5,7 @@ import {
   childNodes,
   collectModuleSpecifiers,
   parseJavaScript,
+  resolveModuleKind,
   stripBom,
 } from '../../src/adapters/javascript/parser.js';
 import {
@@ -135,4 +136,13 @@ test('module kind follows extension first and package type second', () => {
   assert.equal(detectModuleKind({ path: 'a.js', packageType: 'module' }), 'module');
   assert.equal(detectModuleKind({ path: 'a.js', packageType: 'commonjs' }), 'script');
   assert.equal(detectModuleKind({ path: 'a.js' }), 'script');
+});
+
+test('the parse-derived module kind recovers from a package-rule mismatch', () => {
+  // A browser project ships ES modules without a package.json "type".
+  assert.equal(resolveModuleKind('import x from "./x.js";', 'script'), 'module');
+  // A classic script stays a script when it does not need module semantics.
+  assert.equal(resolveModuleKind('const a = 1;', 'script'), 'script');
+  // Only the preferred kind is kept when it already parses.
+  assert.equal(resolveModuleKind('export const a = 1;', 'module'), 'module');
 });
