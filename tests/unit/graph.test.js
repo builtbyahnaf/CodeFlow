@@ -339,3 +339,19 @@ test('canvas and DOM runtime calls are normalised to resolved builtin targets', 
     assert.equal(node.status, 'resolved', `${id} must not be an unresolved user target`);
   }
 });
+
+test('normalised builtin relationships never carry a reason code outside the CSR vocabulary', async () => {
+  const { normalizeBuiltinCalls } = await import('../../src/core/graph/builtins.js');
+  const [relationship] = normalizeBuiltinCalls([
+    {
+      relationshipId: 'rel:call:push',
+      type: 'calls',
+      from: 'a',
+      to: 'external:values.push',
+      status: 'unresolved',
+      reasonCode: 'unknown_receiver',
+    },
+  ]);
+  assert.equal(relationship.status, 'resolved');
+  assert.equal(relationship.reasonCode, undefined);
+});
