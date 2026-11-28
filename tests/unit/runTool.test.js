@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import { runTool } from '../../src/extension/tooling/runTool.js';
 
@@ -56,14 +59,45 @@ test('output beyond the cap is rejected with E_TOOL_LIMIT', async () => {
 
 test('an aborted signal cancels the tool and keeps partial output', async () => {
   const controller = new globalThis.AbortController();
+  // The child reports readiness only after its stdout write has been flushed to
+  // the pipe. Aborting on a fixed delay raced child startup and intermittently
+  // left no chunk to keep; this waits for the write instead.
+  const marker = path.join(
+    os.tmpdir(),
+    `codeflow-abort-${process.pid}-${Date.now().toString(36)}.ready`,
+  );
   const pending = runTool({
     command: node,
-    args: ['-e', "process.stdout.write('start'); setTimeout(() => {}, 10000)"],
+    args: [
+      '-e',
+      "process.stdout.write('start', () => require('node:fs').writeFileSync(process.argv[1], 'ready')); setInterval(() => {}, 1000);",
+      marker,
+    ],
     signal: controller.signal,
     timeoutMs: 5000,
   });
-  setTimeout(() => controller.abort(), 350);
+  let started = false;
+  try {
+    const deadline = Date.now() + 4000;
+    while (!fs.existsSync(marker)) {
+      if (Date.now() > deadline) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    started = fs.existsSync(marker);
+    // Let the event loop deliver the chunk that is already waiting in the pipe.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  } finally {
+    controller.abort();
+  }
   const result = await pending;
+  try {
+    fs.unlinkSync(marker);
+  } catch {
+    // The child may have exited before the marker was written.
+  }
+  assert.equal(started, true, 'the child never reported that it started');
   assert.equal(result.ok, false);
   assert.equal(result.code, 'E_CANCELLED');
   assert.equal(result.stdout, 'start');
