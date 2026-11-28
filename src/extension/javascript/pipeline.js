@@ -203,88 +203,103 @@ export function createJavaScriptAnalysisService(options) {
     });
     /** @type {JavaScriptResolution[]} */
     const resolutions = [];
-    /** @type {Array<{path: string, depth: number}>} */
-    const queue = [{ path: relativePath, depth: 0 }];
     let truncated = false;
 
-    while (queue.length > 0) {
-      const current = queue.shift();
-      const moduleInfo = current ? modules.get(current.path) : null;
-      if (!moduleInfo || current.depth >= settings.maxDepth) {
-        continue;
-      }
-      const collected = collectModuleSpecifiers(moduleInfo.text, {
-        sourceType: moduleInfo.moduleKind,
-      });
-      if (!collected.ok) {
-        continue;
-      }
-      for (const request of collected.specifiers) {
-        const key = `${moduleInfo.path}\u0000${request.specifier}`;
-        if (resolutions.some((entry) => `${entry.from}\u0000${entry.specifier}` === key)) {
+    /**
+     * Resolve module requests breadth-first from the given seeds. Sibling
+     * scripts are seeded through the same pass so their imports are resolved
+     * too; otherwise a file reached only as a sibling imports its dependencies
+     * with no resolution entry and every cross-file call looks unresolved.
+     *
+     * @param {Array<{path: string, depth: number}>} initial
+     */
+    async function drainModuleQueue(initial) {
+      const queue = [...initial];
+      while (queue.length > 0) {
+        const current = queue.shift();
+        const moduleInfo = current ? modules.get(current.path) : null;
+        if (!moduleInfo || current.depth >= settings.maxDepth) {
           continue;
         }
-        const resolution = await resolveSpecifier({
-          fromPath: moduleInfo.path,
-          fromAbsolute: moduleInfo.absolutePath,
-          specifier: request.specifier,
-          workspaceRoot,
-          settings,
+        const collected = collectModuleSpecifiers(moduleInfo.text, {
+          sourceType: moduleInfo.moduleKind,
         });
-        /** @type {JavaScriptResolution} */
-        const entry = {
-          from: moduleInfo.path,
-          specifier: request.specifier,
-          status: resolution.status,
-          ...(resolution.path ? { path: resolution.path } : {}),
-          ...(resolution.reasonCode ? { reasonCode: resolution.reasonCode } : {}),
-          ...(resolution.message ? { message: resolution.message } : {}),
-        };
-        if (resolution.status === 'resolved' && resolution.absolutePath) {
-          if (modules.size >= settings.maxModules) {
-            entry.status = 'unresolved';
-            entry.reasonCode = 'budget_exceeded';
-            entry.message = `The workspace module graph exceeded ${settings.maxModules} files.`;
-            delete entry.path;
-            truncated = true;
-          } else if (!modules.has(resolution.path)) {
-            const targetExclusion = exclusionFor(resolution.path);
-            const insideNodeModules = resolution.path.split('/').includes('node_modules');
-            if (targetExclusion.excluded && !insideNodeModules) {
+        if (!collected.ok) {
+          continue;
+        }
+        for (const request of collected.specifiers) {
+          const key = `${moduleInfo.path}\u0000${request.specifier}`;
+          if (resolutions.some((entry) => `${entry.from}\u0000${entry.specifier}` === key)) {
+            continue;
+          }
+          const resolution = await resolveSpecifier({
+            fromPath: moduleInfo.path,
+            fromAbsolute: moduleInfo.absolutePath,
+            specifier: request.specifier,
+            workspaceRoot,
+            settings,
+          });
+          /** @type {JavaScriptResolution} */
+          const entry = {
+            from: moduleInfo.path,
+            specifier: request.specifier,
+            status: resolution.status,
+            ...(resolution.path ? { path: resolution.path } : {}),
+            ...(resolution.reasonCode ? { reasonCode: resolution.reasonCode } : {}),
+            ...(resolution.message ? { message: resolution.message } : {}),
+          };
+          if (resolution.status === 'resolved' && resolution.absolutePath) {
+            if (modules.size >= settings.maxModules) {
               entry.status = 'unresolved';
-              entry.reasonCode = 'generated_source';
-              entry.message = `Imported file ${resolution.path} is excluded by policy.`;
+              entry.reasonCode = 'budget_exceeded';
+              entry.message = `The workspace module graph exceeded ${settings.maxModules} files.`;
               delete entry.path;
-            } else {
-              const source = await readSource(resolution.absolutePath, settings.maxFileBytes);
-              if (!source.ok) {
-                entry.status = 'unresolved';
-                entry.reasonCode = 'unknown_import_target';
-                entry.message = source.message;
-                delete entry.path;
-              } else if (isGeneratedSource(source.text)) {
+              truncated = true;
+            } else if (!modules.has(resolution.path)) {
+              const targetExclusion = exclusionFor(resolution.path);
+              const insideNodeModules = resolution.path.split('/').includes('node_modules');
+              if (targetExclusion.excluded && !insideNodeModules) {
                 entry.status = 'unresolved';
                 entry.reasonCode = 'generated_source';
-                entry.message = `Imported file ${resolution.path} is generated.`;
+                entry.message = `Imported file ${resolution.path} is excluded by policy.`;
                 delete entry.path;
               } else {
-                const kind = await moduleKindFor(resolution.absolutePath, workspaceRoot, source.text);
-                modules.set(resolution.path, {
-                  path: resolution.path,
-                  absolutePath: resolution.absolutePath,
-                  text: source.text,
-                  moduleKind: kind,
-                  json: resolution.path.endsWith('.json'),
-                  depth: current.depth + 1,
-                });
-                queue.push({ path: resolution.path, depth: current.depth + 1 });
+                const source = await readSource(resolution.absolutePath, settings.maxFileBytes);
+                if (!source.ok) {
+                  entry.status = 'unresolved';
+                  entry.reasonCode = 'unknown_import_target';
+                  entry.message = source.message;
+                  delete entry.path;
+                } else if (isGeneratedSource(source.text)) {
+                  entry.status = 'unresolved';
+                  entry.reasonCode = 'generated_source';
+                  entry.message = `Imported file ${resolution.path} is generated.`;
+                  delete entry.path;
+                } else {
+                  const kind = await moduleKindFor(
+                    resolution.absolutePath,
+                    workspaceRoot,
+                    source.text,
+                  );
+                  modules.set(resolution.path, {
+                    path: resolution.path,
+                    absolutePath: resolution.absolutePath,
+                    text: source.text,
+                    moduleKind: kind,
+                    json: resolution.path.endsWith('.json'),
+                    depth: current.depth + 1,
+                  });
+                  queue.push({ path: resolution.path, depth: current.depth + 1 });
+                }
               }
             }
           }
+          resolutions.push(entry);
         }
-        resolutions.push(entry);
       }
     }
+
+    await drainModuleQueue([{ path: relativePath, depth: 0 }]);
 
     if (truncated) {
       diagnostics.push({
@@ -299,13 +314,16 @@ export function createJavaScriptAnalysisService(options) {
       !syntaxOnly &&
       modules.size < Math.min(settings.maxModules, 32)
     ) {
-      await collectSiblingScripts({
+      const siblings = await collectSiblingScripts({
         dir: path.dirname(absolutePath),
         workspaceRoot,
         modules,
         maxModules: Math.min(settings.maxModules, 32),
         maxFileBytes: settings.maxFileBytes,
       });
+      if (siblings.length > 0) {
+        await drainModuleQueue(siblings.map((entry) => ({ path: entry, depth: 1 })));
+      }
     }
 
     return {
@@ -592,7 +610,12 @@ export function createJavaScriptAnalysisService(options) {
     }
   }
 
+  /**
+   * @returns {Promise<string[]>} workspace-relative paths of the siblings added
+   */
   async function collectSiblingScripts({ dir, workspaceRoot, modules, maxModules, maxFileBytes }) {
+    /** @type {string[]} */
+    const added = [];
     let names;
     try {
       const entries = await readDir(dir, { withFileTypes: true });
@@ -601,7 +624,7 @@ export function createJavaScriptAnalysisService(options) {
         .map((entry) => (typeof entry === 'string' ? entry : entry.name))
         .sort();
     } catch {
-      return;
+      return added;
     }
     for (const name of names) {
       if (modules.size >= maxModules) {
@@ -636,7 +659,9 @@ export function createJavaScriptAnalysisService(options) {
         json: false,
         depth: 1,
       });
+      added.push(candidateRel);
     }
+    return added;
   }
 
   return { analyze, prepare };

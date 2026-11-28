@@ -476,3 +476,19 @@ test('an ES module still produces functions and control constructs, not only fil
   assert.ok((result.run.controlConstructs ?? []).length > 0);
 });
 
+test('sibling scripts reached only by directory scan get their imports resolved', async () => {
+  const fs = createFileSystem({
+    'D:/w/src/main.js': 'const ready = true;',
+    'D:/w/src/helper.js': `import { util } from "./util.js";
+export const value = util();`,
+    'D:/w/src/util.js': 'export function util() { return 1; }',
+  });
+  const service = createService(fs);
+  const prepared = await service.prepare(baseInput('src/main.js'));
+  assert.equal(prepared.ok, true);
+  const helper = prepared.value.jsResolutions.filter((entry) => entry.from === 'src/helper.js');
+  assert.deepEqual(
+    helper.map((entry) => [entry.specifier, entry.status]),
+    [['./util.js', 'resolved']],
+  );
+});
